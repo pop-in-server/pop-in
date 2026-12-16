@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: shellcheck
         run: |
-          shellcheck -S warning cli/pop-in lib/common.sh install.sh \
+          shellcheck -S warning cli/pop-in lib/*.sh install.sh \
             backups/*.sh resilience/*.sh tuning/*.sh tunnel/*.sh modules/*/module.sh
       - name: python syntax
-        run: python3 -m py_compile mcp/server.py
+        run: python3 -m py_compile mcp/server.py ui/server.py

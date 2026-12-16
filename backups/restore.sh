@@ -3,6 +3,10 @@
 #   pop-in restore /var/backups/pop-in/pop-in-YYYYmmdd-HHMMSS.tar.gz
 set -euo pipefail
 source "${POPIN_ROOT:-/opt/pop-in}/lib/common.sh"
+# shellcheck source=../lib/host.sh
+source "${POPIN_ROOT:-/opt/pop-in}/lib/host.sh"
+# shellcheck source=../lib/host-cli.sh
+source "${POPIN_ROOT:-/opt/pop-in}/lib/host-cli.sh"
 require_root
 load_config
 
@@ -16,6 +20,17 @@ tar -xzf "$archive" -C "$work"
 
 [[ -d "$work/var/lib/dokku/data/storage" ]] && cp -a "$work/var/lib/dokku/data/storage/." /var/lib/dokku/data/storage/
 [[ -d "$work/${POPIN_STATE#/}" ]] && { mkdir -p "$POPIN_STATE"; cp -a "$work/${POPIN_STATE#/}/." "$POPIN_STATE/"; }
+
+# Databases first, so apps find them when they start.
+for d in "$work"/db/*/*/; do
+  [[ -d "$d" ]] || continue
+  type="$(basename "$(dirname "$d")")"; svc="$(basename "$d")"
+  [[ " $DB_TYPES " == *" $type "* && "$svc" =~ ^[a-z][a-z0-9-]{0,60}$ ]] || { warn "skipping $d"; continue; }
+  log "restoring $type database $svc"
+  host_ensure_plugin "$type"
+  dokku "$type:exists" "$svc" &>/dev/null || dokku "$type:create" "$svc" >/dev/null
+  [[ -s "$d/dump" ]] && { dokku "$type:import" "$svc" < "$d/dump" || warn "import of $svc needs a manual look"; }
+done
 
 for d in "$work"/apps/*/; do
   app="$(basename "$d")"
@@ -40,7 +55,14 @@ for d in "$work"/apps/*/; do
       dokku storage:mount "$app" "$m" 2>/dev/null || true
     done
   fi
-  if [[ -s "$d/image" ]]; then
+  for l in "$work"/db/*/*/links; do
+    [[ -f "$l" ]] && grep -qx "$app" "$l" || continue
+    t="$(basename "$(dirname "$(dirname "$l")")")"; s="$(basename "$(dirname "$l")")"
+    dokku "$t:linked" "$s" "$app" &>/dev/null || dokku "$t:link" "$s" "$app" >/dev/null || true
+  done
+  if is_hosted "$app"; then
+    pop-in host "$app" || warn "rebuild $app manually: pop-in host $app"
+  elif [[ -s "$d/image" ]]; then
     dokku git:from-image "$app" "$(cat "$d/image")" || warn "redeploy $app manually"
   else
     warn "$app was git-pushed, not an image — push it again to redeploy"

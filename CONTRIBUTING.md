@@ -9,7 +9,7 @@ readable in one sitting.
 - **Safe to re-run.** Every script checks before it changes anything. Keep it that way.
 - **Never overwrite user config.** Write a file only if it doesn't exist, or if pop-in owns it.
 - **Validate names.** Anything that ends up in a path or a root command goes through `valid_name`
-  (`lib/common.sh`). `sudo` lets the MCP user call `pop-in add|link|run` directly, so the CLI is the
+  (`lib/common.sh`). `sudo` lets the MCP user call `pop-in add|link|run|host|db|env|rollback` directly, so the CLI is the
   trust boundary, not the MCP server.
 
 ## Writing a module
@@ -29,7 +29,7 @@ The easiest way to contribute.
 There's no test suite. Before opening a PR:
 
 ```bash
-shellcheck -S warning cli/pop-in lib/common.sh install.sh */*.sh modules/*/module.sh
+shellcheck -S warning cli/pop-in lib/*.sh install.sh */*.sh modules/*/module.sh
 ```
 
 Then try it on a real box or a VM (Ubuntu 24.04 in Multipass or UTM is enough):

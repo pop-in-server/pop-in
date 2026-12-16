@@ -5,15 +5,36 @@ POPIN_ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 export POPIN_ROOT
 # shellcheck source=../lib/common.sh
 source "$POPIN_ROOT/lib/common.sh"
+# shellcheck source=../lib/host.sh
+source "$POPIN_ROOT/lib/host.sh"
+# shellcheck source=../lib/host-cli.sh
+source "$POPIN_ROOT/lib/host-cli.sh"
+# shellcheck source=../lib/panel.sh
+source "$POPIN_ROOT/lib/panel.sh"
 
 usage() {
   cat <<EOF
-pop-in — home cloud on Dokku + Cloudflare Tunnel
+pop-in — host anything from an old laptop (Dokku + Cloudflare Tunnel)
 
   pop-in status [--json]          apps, state, memory, URLs
   pop-in list                     available and installed modules
   pop-in add <module>             install a module (modules/<name>/)
   pop-in remove <module>          uninstall a module (asks first)
+  pop-in host <name> <folder|file|https://...> [--branch B] [--no-watch]
+              [--db TYPE] [--no-db] [--memory 256m] [--dry-run]
+                                     put a site or app online at <name>.\$DOMAIN: works out
+                                     what it is, builds it, adds the database it needs.
+                                     Git links auto-deploy every push (--no-watch: don't)
+  pop-in host <name>              rebuild a hosted app from its saved source
+  pop-in rollback <name>          go back to the version before the last deploy
+  pop-in env <app> [set K=V... | unset K...]
+                                     show or change an app's settings and secrets
+  pop-in db <app> <postgres|mysql|mongo|redis>
+                                     give an app a database (sets DATABASE_URL etc.)
+  pop-in unwatch <name>           stop auto-deploying a git app
+  pop-in watch-log <name>         output of the last auto-deploy
+  pop-in unhost <name>            take a hosted app offline (asks first)
+  pop-in panel on|off|password    web dashboard at https://panel.\$DOMAIN
   pop-in run <app> <image> <port> [mem]
                                      deploy any Docker image at <app>.\$DOMAIN
   pop-in link <name> <url>        add a dashboard tile for something outside Dokku
@@ -139,8 +160,8 @@ cmd_status() {
     mem="$(docker stats --no-stream --format '{{.MemUsage}}' "$app.web.1" 2>/dev/null | awk '{print $1}' || true)"
     if [[ "$json" == --json ]]; then
       [[ $first -eq 1 ]] || printf ','; first=0
-      printf '{"app":"%s","running":"%s","memory_used":"%s","url":"https://%s.%s"}' \
-        "$app" "$running" "${mem:-none}" "$app" "$DOMAIN"
+      printf '{"app":"%s","running":"%s","memory_used":"%s","url":"https://%s.%s"%s}' \
+        "$app" "$running" "${mem:-none}" "$app" "$DOMAIN" "$(host_status_json "$app")"
     else
       printf "%-16s %-8s %-8s https://%s.%s\n" "$app" "$running" "${mem:--}" "$app" "$DOMAIN"
     fi
@@ -166,7 +187,7 @@ stale_proxy_apps() {
     have="$(docker ps -q --filter "label=com.dokku.app-name=$app" \
       | xargs -r docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' \
       | tr ' ' '\n' | grep -v '^$' | sort -u)"
-    comm -23 <(echo "$want") <(echo "$have") | grep -q . && echo "$app"
+    [[ -n "$(comm -23 <(echo "$want") <(echo "$have"))" ]] && echo "$app"
   done
   return 0
 }
@@ -209,6 +230,14 @@ cmd_doctor() {
   local avail; avail="$(awk '/MemAvailable/{printf "%d", $2/1024}' /proc/meminfo)"
   (( avail > 500 )) && ok "${avail} MB RAM available" || warn "only ${avail} MB RAM available"
   [[ -n "$(swapon --show --noheadings)" ]] && ok "swap on" || warn "no swap"
+  if [[ -f /etc/systemd/system/pop-in-watch.timer ]]; then
+    systemctl is-active --quiet pop-in-watch.timer && ok "auto-deploy checker running" \
+      || warn "auto-deploy checker stopped (systemctl enable --now pop-in-watch.timer)"
+  fi
+  if [[ -f /etc/systemd/system/pop-in-panel.service ]]; then
+    systemctl is-active --quiet pop-in-panel && ok "dashboard running (https://${PANEL_NAME:-panel}.$DOMAIN)" \
+      || { warn "dashboard not running (journalctl -u pop-in-panel)"; fail=1; }
+  fi
   local newest; newest="$(ls -1t "$BACKUP_DIR"/*.tar.gz 2>/dev/null | head -1 || true)"
   [[ -n "$newest" ]] && ok "last backup: $(basename "$newest")" || warn "no backups yet"
   return $fail
@@ -220,6 +249,15 @@ case "${1:-}" in
   add)     shift; cmd_add "$@";;
   remove)  shift; cmd_remove "$@";;
   run)     shift; cmd_run "$@";;
+  host)    shift; cmd_host "$@";;
+  unhost)  shift; cmd_unhost "$@";;
+  db)      shift; cmd_db "$@";;
+  env)     shift; cmd_env "$@";;
+  rollback) shift; cmd_rollback "$@";;
+  watch)   cmd_watch;;
+  unwatch) shift; cmd_unwatch "$@";;
+  watch-log) shift; cmd_watch_log "$@";;
+  panel)   shift; cmd_panel "$@";;
   link)    shift; cmd_link "$@";;
   unlink)  shift; cmd_unlink "$@";;
   sync)    cmd_sync;;

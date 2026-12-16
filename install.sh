@@ -67,5 +67,5 @@ for m in ${MODULES:-}; do
 done
 
 echo
-ok "done. Open https://homepage.$DOMAIN"
-echo "   Next: pop-in doctor   |   pop-in add <module>   |   pop-in status"
+ok "done. Put something online: sudo pop-in host <name> <github link|folder|zip>"
+echo "   Next: sudo pop-in panel on (dashboard)   |   pop-in doctor   |   pop-in status"

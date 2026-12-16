@@ -6,6 +6,8 @@
 # Keeps the newest $BACKUP_KEEP archives.
 set -euo pipefail
 source "${POPIN_ROOT:-/opt/pop-in}/lib/common.sh"
+# shellcheck source=../lib/host.sh
+source "${POPIN_ROOT:-/opt/pop-in}/lib/host.sh"
 require_root
 load_config
 umask 077   # archive holds secrets; don't leave it readable before the chmod below
@@ -13,7 +15,7 @@ umask 077   # archive holds secrets; don't leave it readable before the chmod be
 stamp="$(date +%Y%m%d-%H%M%S)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-mkdir -p "$BACKUP_DIR" "$work/apps"
+mkdir -p "$BACKUP_DIR" "$work/apps" "$work/db"
 
 for app in $(dokku apps:list 2>/dev/null | tail -n +2); do
   d="$work/apps/$app"; mkdir -p "$d"
@@ -23,11 +25,21 @@ for app in $(dokku apps:list 2>/dev/null | tail -n +2); do
   dokku git:report "$app" --git-source-image > "$d/image" 2>/dev/null || true
   dokku storage:report "$app" --storage-deploy-mounts > "$d/mounts" 2>/dev/null || true
 done
-chmod -R go-rwx "$work"   # env files hold secrets
+# Databases (from `pop-in host` / `pop-in db`) live outside Dokku storage: dump them.
+for type in $DB_TYPES; do
+  dokku plugin:installed "$type" 2>/dev/null || continue
+  for p in /var/lib/dokku/services/"$type"/*/; do
+    [[ -d "$p" ]] || continue
+    svc="$(basename "$p")"; d="$work/db/$type/$svc"; mkdir -p "$d"
+    dokku "$type:export" "$svc" > "$d/dump" 2>/dev/null || warn "couldn't export $type database $svc"
+    dokku "$type:links" "$svc" > "$d/links" 2>/dev/null || true
+  done
+done
+chmod -R go-rwx "$work"   # env files and dumps hold secrets
 
 # A running Minecraft server keeps chunks in memory; flush them so the
 # backup holds a consistent world, and pause saving while tar reads it.
-if docker ps -q --filter name=^pop-in-minecraft$ 2>/dev/null | grep -q .; then
+if [[ -n "$(docker ps -q --filter name=^pop-in-minecraft$ 2>/dev/null)" ]]; then
   docker exec pop-in-minecraft rcon-cli save-off >/dev/null 2>&1 || true
   docker exec pop-in-minecraft rcon-cli save-all flush >/dev/null 2>&1 || true
   sleep 5
@@ -39,7 +51,7 @@ paths=()
 for p in /var/lib/dokku/data/storage "$POPIN_STATE" "$POPIN_CONF"; do
   [[ -e "$p" ]] && paths+=("${p#/}")
 done
-tar -czf "$archive" -C "$work" apps -C / "${paths[@]}"
+tar -czf "$archive" -C "$work" apps db -C / "${paths[@]}"
 chmod 600 "$archive"
 ok "backup: $archive ($(du -h "$archive" | cut -f1))"
 

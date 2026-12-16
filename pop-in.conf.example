@@ -50,3 +50,12 @@ PLAYIT_SECRET_KEY=""
 BACKUP_DIR="/var/backups/pop-in"
 BACKUP_KEEP=7             # how many nightly backups to keep
 BACKUP_HOUR=3             # 03:00 local time
+
+# --- Dashboard (pop-in panel on) --------------------------------------------
+# Web dashboard at https://$PANEL_NAME.$DOMAIN, protected by a password.
+#PANEL_NAME=panel
+#PANEL_PORT=8091
+# Optional second lock: put the dashboard behind a Cloudflare Access policy, then
+# set your team name (<team>.cloudflareaccess.com) and the application's AUD tag.
+#PANEL_ACCESS_TEAM=yourteam
+#PANEL_ACCESS_AUD=

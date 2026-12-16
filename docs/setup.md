@@ -116,21 +116,25 @@ Everything under `*.your-domain` is public. Before you add anything private:
 If you install `n8n`, open it and create the owner account **straight away**: until you do, anyone who
 finds the URL can claim it.
 
-## 7. Deploy your first app
+## 7. Put your first app online
 
-Any Docker image, one command:
-
-```bash
-sudo pop-in run uptime louislam/uptime-kuma:1 3001 256m
-#                <name> <image>               <port the container listens on> [memory]
-```
-
-It's live at `https://uptime.your-domain` and appears on the dashboard. Prefer git? Regular Dokku works:
+Give pop-in a name and a GitHub link, a folder, a zip or an HTML file:
 
 ```bash
-git remote add dokku dokku@box:myapp && git push dokku main
-sudo pop-in sync      # put it on the dashboard
+sudo pop-in host hello https://github.com/you/your-project
 ```
+
+pop-in works out what the project is, builds it, adds a database if the code uses one, and puts it at
+`https://hello.your-domain`. Every push to the repo goes live within about two minutes. If it prints
+settings the app still needs, set them:
+
+```bash
+sudo pop-in env hello set API_KEY=...
+```
+
+A push broke something? `sudo pop-in rollback hello`. Have a ready-made Docker image instead?
+`sudo pop-in run uptime louislam/uptime-kuma:1 3001 256m` (name, image, the port it listens on, memory).
+Plain Dokku works too: `git push dokku main`, then `sudo pop-in sync` to put it on the Homepage dashboard.
 
 ## 8. Connect Claude (optional)
 
@@ -159,14 +163,24 @@ add this to your MCP client config:
 
 Ask Claude "what's running on my box?" to check it works.
 
-## 9. Web UI (optional)
+## 9. Dashboard
 
-A small management page: app status and logs, deploys, modules, dashboard links, doctor, backups and
-fix-proxy. Remove and restore stay on the CLI, on purpose. It uses only the Python standard library,
-so there is nothing to install.
+The easy way is a dashboard at `https://panel.your-domain`, protected by a password:
 
-It needs the same sudoers file as step 8. If you skipped step 8, run only the sudoers lines on the
-box (the `pip` line is only for Claude):
+```bash
+sudo pop-in panel on          # asks for a password (at least 10 characters)
+sudo pop-in panel password    # change it later (signs everyone out)
+sudo pop-in panel off         # take it down
+```
+
+It works on a phone: app status, live logs, putting new things online, redeploy and rollback, settings
+and secrets, databases, modules and backups. For a second lock, put it behind Cloudflare Access too
+(see [Protecting the dashboard](cloudflare.md#protecting-the-dashboard)).
+
+### Private, over SSH (no public page)
+
+The same UI can run only while you're connected, with SSH as the login. It needs the sudoers file from
+step 8. If you skipped step 8, run only the sudoers lines (the `pip` line is only for Claude):
 
 ```bash
 sudo cp /opt/pop-in/mcp/sudoers.example /tmp/pop-in-mcp
@@ -174,17 +188,14 @@ sudo sed -i "s/YOUR_USER/$USER/" /tmp/pop-in-mcp
 sudo visudo -cf /tmp/pop-in-mcp && sudo install -m 440 /tmp/pop-in-mcp /etc/sudoers.d/pop-in-mcp
 ```
 
-On your computer, start the UI and forward it in one command. Replace `/home/you` with your home
-directory on the box (`echo $HOME` there):
+On your computer (replace `/home/you` with your home directory on the box):
 
 ```bash
 ssh -t -L 8090:/home/you/.pop-in/ui.sock you@box python3 /opt/pop-in/ui/server.py
 ```
 
-Open http://localhost:8090. The UI listens on a Unix socket in `~/.pop-in` (readable only by you), not
-on a network port, so other users and containers on the box can't reach it, and it is never published
-through the tunnel; SSH is the login. Press Ctrl-C to stop it. To use another local port, change the
-first `8090`.
+Open http://localhost:8090. It listens on a Unix socket only you can open, never on the network.
+Press Ctrl-C to stop it.
 
 ## Upgrading
 
